@@ -260,7 +260,7 @@ async function continueApply(secret: string, phone: string, sess: any, msg: { te
     const from = range ? range[0] : parseDate(t.replace(/^(from)\s+/i, ""));
     if (!from) return [text(phone, "Sorry, I couldn't read that date. Please send the start date like *26/11/2026* or *26 Nov* (or both dates, like *26 Nov to 28 Nov*).")];
     const today = ymd(istNow());
-    if (daysBetween(today, from) < -30) return [text(phone, "That date is more than 30 days in the past. Please send the start date of your leave again, or contact HR.")];
+    if (from < today) return [text(phone, `Back-dated leave is not allowed. The start date must be today (${fmtDate(today)}) or a later date.\n\nPlease send the start date again, like *${fmtDate(today)}*. For past leave, please contact HR.`)];
     if (daysBetween(today, from) > 365) return [text(phone, "That date is more than a year away. Please check and send the start date again.")];
     d.from = from;
     if (range) {
@@ -309,6 +309,7 @@ async function submit(secret: string, phone: string, emp: any, d: any): Promise<
   if (!res.ok) {
     if (res.code === "DUPLICATE") return [text(phone, `You already have a pending leave application (${res.request_id}) for these dates, so it was not submitted again.`)];
     if (res.code === "NOT_EMPLOYEE") return [text(phone, NOT_REGISTERED)];
+    if (res.code === "PAST_DATE") return [text(phone, "Back-dated leave is not allowed - the start date has already passed. Please send *apply for leave* again with today's date or a later date.")];
     if (res.code === "NO_MANAGER") return startApply(secret, phone, await identify(secret, phone));
     return [text(phone, "Sorry, the leave application could not be submitted. Please try again or contact HR.")];
   }
