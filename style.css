@@ -1251,3 +1251,15 @@ td.is-bad, .num.is-bad { color: var(--error); font-weight: 600; }
 .hr-table th { white-space: nowrap; padding-right: 18px; }
 .hr-table td { padding-right: 18px; }
 #emp-f-id { text-transform: uppercase; }
+
+/* ===== Chatbot Knowledge (admins) ===== */
+.kb-table td.kb-wrap { max-width: 420px; white-space: normal; }
+.kb-table td.kb-actions { white-space: nowrap; }
+.kb-card { width: min(720px, 100%); max-height: calc(100vh - 32px); display: flex; flex-direction: column; }
+.kb-card .modal__body { overflow-y: auto; }
+.kb-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; align-items: start; }
+.kb-grid .kb-full { grid-column: 1 / -1; }
+.kb-grid textarea { width: 100%; resize: vertical; }
+.kb-msg { margin: 0 20px; }
+#kb-main .ct-pager > span:last-child { display: inline-flex; gap: 8px; }
+@media (max-width: 640px) { .kb-grid { grid-template-columns: 1fr; } }
