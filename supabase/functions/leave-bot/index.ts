@@ -30,7 +30,7 @@ let cache: { at: number; values: Record<string, string> } = { at: 0, values: {} 
 async function settings() {
   if (Date.now() - cache.at < 60_000) return cache.values;
   const { data } = await admin.from("chat_settings").select("key, value")
-    .in("key", ["ingest_secret", "leave_hr_whatsapp", "leave_test_redirect"]);
+    .in("key", ["ingest_secret", "leave_hr_whatsapp", "leave_test_redirect", "leave_hr_final_templates"]);
   const values: Record<string, string> = {};
   (data ?? []).forEach((r: any) => { values[r.key] = String(r.value ?? "").trim(); });
   cache = { at: Date.now(), values };
@@ -201,8 +201,6 @@ function applyRedirect(list: Out[], redirect: string, hr: string): Out[] {
 // ---------- messages ----------
 const managerCard = (r: any) =>
   `*NEW LEAVE APPLICATION*\nIKRIS PHARMA NETWORK\nStatus: PENDING\n\n*EMPLOYEE DETAILS*\nEmployee ID: ${r.employee_code_snapshot}\nEmployee Name: ${r.employee_name_snapshot}\nDesignation: ${r.designation_snapshot ?? "-"}\nReporting Manager: ${r.manager_name_snapshot}\n\n*LEAVE DETAILS*\nFrom Date: ${fmtDate(r.from_date)}\nTo Date: ${fmtDate(r.to_date)}\nReason: ${r.leave_reason}\nRequest ID: ${r.request_id}\nApplication Date: ${fmtDateTime(r.applied_at)}\n\n*ACTION REQUIRED*\nPlease review this leave application.`;
-const hrNewText = (r: any) =>
-  `*NEW LEAVE APPLICATION RECEIVED*\nStatus: PENDING\n\nEmployee ID: ${r.employee_code_snapshot}\nEmployee Name: ${r.employee_name_snapshot}\nDesignation: ${r.designation_snapshot ?? "-"}\nReporting Manager: ${r.manager_name_snapshot}\nFrom Date: ${fmtDate(r.from_date)}\nTo Date: ${fmtDate(r.to_date)}\nReason: ${r.leave_reason}\nRequest ID: ${r.request_id}\nApplication Date: ${fmtDateTime(r.applied_at)}\n\nWaiting for reporting manager's decision.`;
 const cardParams = (r: any) => [r.employee_code_snapshot, r.employee_name_snapshot, r.designation_snapshot ?? "-", r.manager_name_snapshot,
   fmtDate(r.from_date), fmtDate(r.to_date), r.leave_reason, r.request_id, fmtDateTime(r.applied_at)];
 
@@ -315,8 +313,6 @@ async function submit(secret: string, phone: string, emp: any, d: any): Promise<
   }
   const r = res.request;
   const token = res.token as string;
-  const s = await settings();
-  const hr = (s.leave_hr_whatsapp || "").replace(/\D/g, "");
   const out: Out[] = [text(phone, `✅ Your leave application has been submitted.\n\nRequest ID: *${r.request_id}*\nFrom: ${fmtDate(r.from_date)}\nTo: ${fmtDate(r.to_date)}\nSent to: ${r.manager_name_snapshot} (reporting manager)\n\nYou will get a WhatsApp message here as soon as your manager decides.`)];
   const m = await notify({
     kind: "manager_card", role: "manager", phone: r.manager_whatsapp_snapshot, requestId: r.id, employeeUuid: r.employee_id,
@@ -324,13 +320,7 @@ async function submit(secret: string, phone: string, emp: any, d: any): Promise<
     tpl: { name: "leave_manager_request", params: cardParams(r), quick: [`LV|A|${token}`, `LV|R|${token}`] },
   });
   if (m) out.push(m);
-  if (hr) {
-    const h = await notify({
-      kind: "hr_new", role: "hr", phone: hr, requestId: r.id, employeeUuid: r.employee_id,
-      session: () => text(hr, hrNewText(r)), tpl: { name: "leave_hr_new", params: cardParams(r) },
-    });
-    if (h) out.push(h);
-  }
+  // HR is informed only once, after the manager's confirmed decision (decisionMessages).
   return out;
 }
 
@@ -350,15 +340,19 @@ async function decisionMessages(r: any): Promise<Out[]> {
   });
   if (e) out.push(e);
   if (hr) {
-    const h = await notify({
-      kind: "hr_decision", role: "hr", phone: hr, requestId: r.id, employeeUuid: r.employee_id,
-      session: () => text(hr, approved
-        ? `*LEAVE APPLICATION APPROVED*\n\nRequest ID: ${r.request_id}\nStatus: APPROVED\nEmployee ID: ${r.employee_code_snapshot}\nEmployee Name: ${r.employee_name_snapshot}\nReporting Manager: ${r.manager_name_snapshot}\nLeave Dates: ${from} to ${to}\nApproved By: ${r.decided_by_name}\nDecision Time: ${when}`
-        : `*LEAVE APPLICATION REJECTED*\n\nRequest ID: ${r.request_id}\nStatus: REJECTED\nEmployee ID: ${r.employee_code_snapshot}\nEmployee Name: ${r.employee_name_snapshot}\nReporting Manager: ${r.manager_name_snapshot}\nLeave Dates: ${from} to ${to}\nRejection Reason: ${r.rejection_reason}\nRejected By: ${r.decided_by_name}\nDecision Time: ${when}`),
-      tpl: approved
-        ? { name: "leave_hr_approved", params: [r.request_id, r.employee_code_snapshot, r.employee_name_snapshot, r.manager_name_snapshot, from, to, r.decided_by_name, when] }
-        : { name: "leave_hr_rejected", params: [r.request_id, r.employee_code_snapshot, r.employee_name_snapshot, r.manager_name_snapshot, from, to, r.rejection_reason, r.decided_by_name, when] },
-    });
+    const finalTpl = (s.leave_hr_final_templates || "") === "yes";          // set once Meta approves the new templates
+    const head = approved ? "*LEAVE APPROVED - FOR HR RECORD*" : "*LEAVE REJECTED - FOR HR RECORD*";
+    const body = `${head}\n\nEmployee: ${r.employee_name_snapshot} (${r.employee_code_snapshot})\nDesignation: ${r.designation_snapshot ?? "-"}\nReporting Manager: ${r.manager_name_snapshot}\nLeave Dates: ${from} to ${to}\nReason: ${r.leave_reason}\nRequest ID: ${r.request_id}\n`
+      + (approved ? `Approved By: ${r.decided_by_name}\n` : `Rejection Reason: ${r.rejection_reason}\nRejected By: ${r.decided_by_name}\n`)
+      + `Decision Time: ${when}\n\nThis is an information message only. No action is needed.`;
+    const base = [r.employee_name_snapshot, r.employee_code_snapshot, r.designation_snapshot ?? "-", r.manager_name_snapshot, from, to, r.leave_reason, r.request_id];
+    const tpl = finalTpl
+      ? (approved ? { name: "leave_hr_final_approved", params: [...base, r.decided_by_name, when] }
+                  : { name: "leave_hr_final_rejected", params: [...base, r.rejection_reason, r.decided_by_name, when] })
+      : (approved   // until then: the older approved templates (same info except the leave reason)
+          ? { name: "leave_hr_approved", params: [r.request_id, r.employee_code_snapshot, r.employee_name_snapshot, r.manager_name_snapshot, from, to, r.decided_by_name, when] }
+          : { name: "leave_hr_rejected", params: [r.request_id, r.employee_code_snapshot, r.employee_name_snapshot, r.manager_name_snapshot, from, to, r.rejection_reason, r.decided_by_name, when] });
+    const h = await notify({ kind: "hr_decision", role: "hr", phone: hr, requestId: r.id, employeeUuid: r.employee_id, session: () => text(hr, body), tpl });
     if (h) out.push(h);
   }
   return out;
