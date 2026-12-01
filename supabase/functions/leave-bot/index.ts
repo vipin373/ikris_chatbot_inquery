@@ -11,7 +11,8 @@
 //
 //  Identity = the sender's WhatsApp number (from Meta), never a typed name or ID.
 //  Decisions: only the assigned, active reporting manager; one-time token per request
-//  (button payload "LV|A|<token>" / "LV|R|<token>"); atomic checks in SQL (leave_decide).
+//  (button payload "LV|A|<token>" / "LV|R|<token>" → "Are you sure?" → "LV|AY|…" / "LV|RY|…" / "LV|N|…");
+//  atomic checks in SQL (leave_decide). Nothing is decided and nobody is notified until the manager confirms.
 // =====================================================================
 import { createClient } from "jsr:@supabase/supabase-js@2";
 
@@ -384,7 +385,7 @@ async function actingPhone(phone: string, token: string) {
 
 async function managerAction(secret: string, sender: string, action: string, token: string): Promise<Out[]> {
   const phone = await actingPhone(sender, token);
-  if (action === "A") {
+  if (action === "AY") {                                                   // confirmed approve
     const { data } = await admin.rpc("leave_decide", { p_secret: secret, p_phone: phone, p_token: token, p_action: "approve" });
     const res = (data ?? {}) as any;
     if (!res.ok) return decideError(phone, res);
@@ -393,8 +394,23 @@ async function managerAction(secret: string, sender: string, action: string, tok
   const { data } = await admin.rpc("leave_decide", { p_secret: secret, p_phone: phone, p_token: token, p_action: "check" });
   const res = (data ?? {}) as any;
   if (!res.ok) return decideError(phone, res);
-  await saveSession(sender, "reject_reason", "reason", { token, request_id: res.request.request_id, acting: phone });
-  return [text(phone, `Please provide the reason for rejecting this leave application (${res.request.request_id} - ${res.request.employee_name_snapshot}).\n\n_Type *cancel* to go back without rejecting._`)];
+  const r = res.request;
+  const who = `${r.request_id} - ${r.employee_name_snapshot} (${fmtDate(r.from_date)} to ${fmtDate(r.to_date)})`;
+  if (action === "A") {                                                    // step 1: ask to confirm
+    return [buttons(phone, `Are you sure you want to *APPROVE* this leave application?\n\n${who}`,
+      [{ id: `LV|AY|${token}`, title: "Yes, approve" }, { id: `LV|N|${token}`, title: "No, go back" }])];
+  }
+  if (action === "R") {
+    return [buttons(phone, `Are you sure you want to *REJECT* this leave application?\n\n${who}`,
+      [{ id: `LV|RY|${token}`, title: "Yes, reject" }, { id: `LV|N|${token}`, title: "No, go back" }])];
+  }
+  if (action === "N") {                                                    // changed their mind: nothing decided
+    return [text(phone, `No action taken. Leave request ${r.request_id} is still PENDING.`),
+      buttons(phone, managerCard(r), [{ id: `LV|A|${token}`, title: "Approve" }, { id: `LV|R|${token}`, title: "Reject" }])];
+  }
+  // "RY": confirmed reject -> ask for the reason (required)
+  await saveSession(sender, "reject_reason", "reason", { token, request_id: r.request_id, acting: phone });
+  return [text(phone, `Please provide the reason for rejecting this leave application (${r.request_id} - ${r.employee_name_snapshot}).\n\n_Type *cancel* to go back without rejecting._`)];
 }
 
 async function rejectReason(secret: string, phone: string, sess: any, t: string): Promise<Out[]> {
@@ -433,7 +449,7 @@ async function route(secret: string, body: any) {
   const t = String(m.text?.body ?? m.button?.text ?? m.interactive?.button_reply?.title ?? "").trim();
 
   let messages: Out[] | null = null;
-  if (/^LV\|[AR]\|[0-9a-f]{24}$/.test(payload)) {
+  if (/^LV\|(A|R|AY|RY|N)\|[0-9a-f]{24}$/.test(payload)) {
     const [, act, token] = payload.split("|");
     messages = await managerAction(secret, phone, act, token);
   } else {
