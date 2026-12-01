@@ -21,8 +21,8 @@
  *    1. Add this file to the project.
  *    2. In the existing doPost(e), add as its FIRST line:
  *         if (isChatbotPost(e)) return handleChatbotPost(e);
- *    3. Script Properties: the existing CHAT_INGEST_SECRET is used
- *       (or set CHATBOT_SECRET to override it).
+ *    3. Project Settings → Script Properties → add CHATBOT_SECRET =
+ *       the shared bot secret (same value as ingest_secret in Supabase).
  *    4. Deploy → Manage deployments → edit the current Web app deployment →
  *       Version: New version → Deploy  (the URL stays the same).
  * =====================================================================
