@@ -83,7 +83,7 @@ function chatbotAppendInquiry_(row) {
   var lock = LockService.getScriptLock();
   lock.waitLock(20000);
   try {
-    var sheet = dashboardOpenSheet();
+    var opened = dashboardOpenSheet(); var sheet = opened.sheet;
     var headers = chatbotHeaders_(sheet);
     var values = headers.map(function (h) {
       var v = Object.prototype.hasOwnProperty.call(row, h) ? row[h] : '';
@@ -104,7 +104,7 @@ function chatbotAppendInquiry_(row) {
 
 function chatbotGetInquiry_(inquiryId) {
   if (!inquiryId) return [];
-  var sheet = dashboardOpenSheet();
+  var opened = dashboardOpenSheet(); var sheet = opened.sheet;
   var headers = chatbotHeaders_(sheet);
   var idCol = headers.indexOf('Inquiry ID');
   var lastRow = sheet.getLastRow();
@@ -114,7 +114,7 @@ function chatbotGetInquiry_(inquiryId) {
     if (String(ids[i][0]).trim() === inquiryId) {
       var r = i + 2;
       var vals = sheet.getRange(r, 1, 1, headers.length).getValues()[0];
-      return [chatbotRowObject_(headers, vals, r, Session.getScriptTimeZone())];
+      return [chatbotRowObject_(headers, vals, r, opened.tz)];
     }
   }
   return [];
@@ -122,7 +122,7 @@ function chatbotGetInquiry_(inquiryId) {
 
 function chatbotRecentInquiries_(days) {
   days = Math.max(1, Math.min(7, days));
-  var sheet = dashboardOpenSheet();
+  var opened = dashboardOpenSheet(); var sheet = opened.sheet;
   var headers = chatbotHeaders_(sheet);
   var lastRow = sheet.getLastRow();
   if (lastRow < 2) return [];
@@ -130,7 +130,7 @@ function chatbotRecentInquiries_(days) {
   var vals = sheet.getRange(start, 1, lastRow - start + 1, headers.length).getValues();
   var dateCol = headers.indexOf('Date/Time');
   var since = Date.now() - days * 24 * 3600 * 1000;
-  var tz = Session.getScriptTimeZone();
+  var tz = opened.tz;
   var out = [];
   vals.forEach(function (v, i) {
     if (dateCol !== -1 && v[dateCol]) {
