@@ -21,8 +21,8 @@
  *    1. Add this file to the project.
  *    2. In the existing doPost(e), add as its FIRST line:
  *         if (isChatbotPost(e)) return handleChatbotPost(e);
- *    3. Project Settings → Script Properties → add CHATBOT_SECRET =
- *       the shared bot secret (same value as ingest_secret in Supabase).
+ *    3. No secret is stored here: the shared bot secret sent by n8n is
+ *       checked against Supabase (public.bot_secret_valid), result cached 10 min.
  *    4. Deploy → Manage deployments → edit the current Web app deployment →
  *       Version: New version → Deploy  (the URL stays the same).
  * =====================================================================
@@ -40,9 +40,7 @@ function isChatbotPost(e) {
 function handleChatbotPost(e) {
   try {
     var body = dashboardParseBody(e) || {};
-    var props = PropertiesService.getScriptProperties();
-    var secret = props.getProperty('CHATBOT_SECRET') || props.getProperty('CHAT_INGEST_SECRET') || '';
-    if (!secret || String(body.secret || '') !== secret) {
+    if (!chatbotSecretValid_(String(body.secret || ''))) {
       return dashboardJsonResponse({ ok: false, error: { code: 'UNAUTHORIZED', message: 'unauthorized' } });
     }
     if (body.action === 'chatbot_append_inquiry') return dashboardJsonResponse(chatbotAppendInquiry_(body.row || {}));
@@ -51,6 +49,23 @@ function handleChatbotPost(e) {
   } catch (err) {
     return dashboardJsonResponse({ ok: false, error: { code: 'ERROR', message: String(err && err.message || err) } });
   }
+}
+
+/** Checks the shared bot secret with Supabase (no secret is kept in this project). */
+function chatbotSecretValid_(secret) {
+  if (!secret || secret.length < 20) return false;
+  var cache = CacheService.getScriptCache();
+  var key = 'botsec_' + dashboardSha256(secret);
+  if (cache.get(key) === '1') return true;
+  var url = (PropertiesService.getScriptProperties().getProperty('SUPABASE_URL') || DASHBOARD_CONFIG.SUPABASE_URL) + '/rest/v1/rpc/bot_secret_valid';
+  var apikey = PropertiesService.getScriptProperties().getProperty('SUPABASE_PUBLISHABLE_KEY') || DASHBOARD_CONFIG.SUPABASE_PUBLISHABLE_KEY;
+  var res = UrlFetchApp.fetch(url, {
+    method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+    headers: { apikey: apikey }, payload: JSON.stringify({ p_secret: secret })
+  });
+  var ok = res.getResponseCode() === 200 && String(res.getContentText()).trim() === 'true';
+  if (ok) cache.put(key, '1', 600);
+  return ok;
 }
 
 function chatbotHeaders_(sheet) {
