@@ -229,6 +229,7 @@
     integrations: 'API Integration Center',
     employees: 'Employee Management',
     leave: 'Leave Management',
+    kb: 'Chatbot Knowledge',
     settings: 'Settings'
   };
 
@@ -281,6 +282,7 @@
       if (view === 'integrations' && window.IkrisIntegrations) window.IkrisIntegrations.onShow();
       if (view === 'contacts' && window.IkrisContacts) window.IkrisContacts.onShow();
       if ((view === 'employees' || view === 'leave') && window.IkrisHR) window.IkrisHR.onShow(view);
+      if (view === 'kb' && window.IkrisKB) window.IkrisKB.onShow();
       document.body.classList.toggle('is-chat-view', view === 'chat');
       Charts.renderFor(view);
       $('#content').scrollTop = 0;
@@ -1627,6 +1629,7 @@
       if (window.IkrisIntegrations) window.IkrisIntegrations.start(user);
       if (window.IkrisContacts) window.IkrisContacts.start(user);
       if (window.IkrisHR) window.IkrisHR.start(user);
+      if (window.IkrisKB) window.IkrisKB.start(user);
       Data.refresh().finally(() => { if (State.user) Poller.start(); });
     },
 
@@ -1638,6 +1641,7 @@
       if (window.IkrisIntegrations) window.IkrisIntegrations.stop();
       if (window.IkrisContacts) window.IkrisContacts.stop();
       if (window.IkrisHR) window.IkrisHR.stop();
+      if (window.IkrisKB) window.IkrisKB.stop();
       $$('[data-chat-unread]').forEach((el) => { el.hidden = true; });
       document.body.classList.remove('is-chat-view');
       Drawer.close();
@@ -1782,6 +1786,14 @@
       }
       if (window.IkrisHR) {
         window.IkrisHR.init({
+          client: () => Auth.client,
+          toast: (opts) => Notify.toast(opts),
+          showView: (v) => UI.showView(v),
+          isViewing: (v) => State.view === v
+        });
+      }
+      if (window.IkrisKB) {
+        window.IkrisKB.init({
           client: () => Auth.client,
           toast: (opts) => Notify.toast(opts),
           showView: (v) => UI.showView(v),
