@@ -184,7 +184,7 @@
       const cls = g === 'none' ? '' : ` badge--${g}`;
       return `<span class="badge${cls}">${Fmt.esc(Fmt.label(value))}</span>`;
     },
-    colors: { new: '#16865B', pending: '#C2851F', completed: '#20A675', none: '#B7C4BC' }
+    colors: { new: '#12BF7C', pending: '#C2851F', completed: '#0B8A58', none: '#B7C4BC' }
   };
 
   /* ===================================================================
@@ -1377,9 +1377,9 @@
   const Charts = {
     inst: {},
     ready: () => typeof window.Chart !== 'undefined',
-    navy: '#16865B',
-    bar: '#7FCBA6',
-    barHover: '#16865B',
+    navy: '#12BF7C',
+    bar: '#7EDDB5',
+    barHover: '#0FAE70',
 
     setup() {
       if (!Charts.ready()) return;
@@ -1481,10 +1481,10 @@
             borderColor: Charts.navy,
             backgroundColor: (c) => {
               const area = c.chart.chartArea;
-              if (!area) return 'rgba(32, 166, 117, .14)';
+              if (!area) return 'rgba(18, 191, 124, .14)';
               const g = c.chart.ctx.createLinearGradient(0, area.top, 0, area.bottom);
-              g.addColorStop(0, 'rgba(32, 166, 117, .28)');
-              g.addColorStop(1, 'rgba(32, 166, 117, 0)');
+              g.addColorStop(0, 'rgba(18, 191, 124, .28)');
+              g.addColorStop(1, 'rgba(18, 191, 124, 0)');
               return g;
             },
             fill: true,
@@ -1561,7 +1561,7 @@
       });
       const rows = Array.from(map.values()).sort((a, b) => b.count - a.count).slice(0, 10);
       if (!rows.length) { Charts.upsert('chart-assignee', null, State.cols.status ? 'No open inquiries — all caught up.' : 'No inquiries yet.'); return; }
-      Charts.hbar('chart-assignee', rows.map((r) => r.label), rows.map((r) => r.count), '#20A675');
+      Charts.hbar('chart-assignee', rows.map((r) => r.label), rows.map((r) => r.count), '#12BF7C');
     },
 
     destroyAll() {
