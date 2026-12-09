@@ -733,7 +733,7 @@ window.IkrisCampaigns = (function () {
     const q = $('#aud-search').value.trim().toLowerCase();
     const qd = q.replace(/\D/g, '');
     return all.filter((c) =>
-      !c.opted_out &&
+      !c.opted_out && !c.wa_invalid &&
       (!dep || (dep === '__none' ? !norm(c.department) : chat().convMatches({ department: c.department, shared_departments: [] }, dep))) &&
       (!tag || (c.tags || []).includes(tag)) &&
       (!src || c.source === src) &&

@@ -118,7 +118,7 @@ window.IkrisContacts = (function () {
         <tr data-ct="${esc(c.id)}"${S.selected.has(c.id) ? ' class="is-selected"' : ''}>
           <td class="ct-check"><input type="checkbox" data-ct-check="${esc(c.id)}" aria-label="Select ${esc(c.name || c.phone)}"${S.selected.has(c.id) ? ' checked' : ''}></td>
           <td><b>${esc(c.name || phoneLabel(c.phone))}</b>${c.company ? `<div class="muted small">${esc(c.company)}</div>` : ''}</td>
-          <td class="mono small">${esc(phoneLabel(c.phone))}${c.opted_out ? ' <span class="ct-optout">Opted out</span>' : ''}</td>
+          <td class="mono small">${esc(phoneLabel(c.phone))}${c.opted_out ? ' <span class="ct-optout">Opted out</span>' : ''}${c.wa_invalid ? ` <span class="ct-optout" title="${esc(c.wa_invalid_reason || 'WhatsApp said this number cannot receive messages.')}">Not on WhatsApp</span>` : ''}</td>
           <td class="small">${esc(c.email || '')}</td>
           <td><div class="ct-tags">${(c.tags || []).map((t) => `<span class="ct-tag">${esc(t)}</span>`).join('')}</div></td>
           <td class="small">${esc(c.department ? deptDisplay(c.department) : '—')}</td>
