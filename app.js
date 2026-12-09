@@ -184,7 +184,7 @@
       const cls = g === 'none' ? '' : ` badge--${g}`;
       return `<span class="badge${cls}">${Fmt.esc(Fmt.label(value))}</span>`;
     },
-    colors: { new: '#7A68A0', pending: '#C98A1E', completed: '#4F7D55', none: '#B9AAB5' }
+    colors: { new: '#16865B', pending: '#C2851F', completed: '#20A675', none: '#B7C4BC' }
   };
 
   /* ===================================================================
@@ -1377,21 +1377,21 @@
   const Charts = {
     inst: {},
     ready: () => typeof window.Chart !== 'undefined',
-    navy: '#5D4A78',
-    bar: '#9C8BB8',
-    barHover: '#5D4A78',
+    navy: '#16865B',
+    bar: '#7FCBA6',
+    barHover: '#16865B',
 
     setup() {
       if (!Charts.ready()) return;
       const d = window.Chart.defaults;
       d.font.family = '"Plus Jakarta Sans", "IBM Plex Sans", system-ui, sans-serif';
       d.font.size = 12;
-      d.color = '#6B5A70';
-      d.borderColor = 'rgba(48, 38, 59, .08)';
+      d.color = '#66756D';
+      d.borderColor = 'rgba(23, 37, 30, .08)';
       d.plugins.legend.display = false;
-      d.plugins.tooltip.backgroundColor = 'rgba(48, 38, 59, .94)';
-      d.plugins.tooltip.titleColor = '#FFFAF3';
-      d.plugins.tooltip.bodyColor = '#F1EAF4';
+      d.plugins.tooltip.backgroundColor = 'rgba(18, 32, 26, .94)';
+      d.plugins.tooltip.titleColor = '#FFFFFF';
+      d.plugins.tooltip.bodyColor = '#E3F4EA';
       d.plugins.tooltip.padding = 12;
       d.plugins.tooltip.cornerRadius = 10;
       d.plugins.tooltip.caretSize = 6;
@@ -1481,10 +1481,10 @@
             borderColor: Charts.navy,
             backgroundColor: (c) => {
               const area = c.chart.chartArea;
-              if (!area) return 'rgba(168, 155, 190, .18)';
+              if (!area) return 'rgba(32, 166, 117, .14)';
               const g = c.chart.ctx.createLinearGradient(0, area.top, 0, area.bottom);
-              g.addColorStop(0, 'rgba(142, 123, 170, .38)');
-              g.addColorStop(1, 'rgba(219, 195, 171, 0)');
+              g.addColorStop(0, 'rgba(32, 166, 117, .28)');
+              g.addColorStop(1, 'rgba(32, 166, 117, 0)');
               return g;
             },
             fill: true,
@@ -1492,7 +1492,7 @@
             pointRadius: 0,
             pointHoverRadius: 6,
             pointHitRadius: 12,
-            pointBackgroundColor: '#FFFAF3',
+            pointBackgroundColor: '#FFFFFF',
             pointBorderColor: Charts.navy,
             pointHoverBorderWidth: 3,
             borderWidth: 2.5
@@ -1503,7 +1503,7 @@
           animations: Charts.lineDraw(30),
           scales: {
             x: { grid: { display: false }, border: { display: false }, ticks: { maxTicksLimit: 8, maxRotation: 0 } },
-            y: { beginAtZero: true, border: { display: false }, ticks: { precision: 0, padding: 8 }, grid: { color: 'rgba(48, 38, 59, .07)', drawTicks: false } }
+            y: { beginAtZero: true, border: { display: false }, ticks: { precision: 0, padding: 8 }, grid: { color: 'rgba(23, 37, 30, .06)', drawTicks: false } }
           },
           plugins: { tooltip: { callbacks: { label: (c) => ` ${c.parsed.y} ${c.parsed.y === 1 ? 'inquiry' : 'inquiries'}` } } }
         }
@@ -1518,7 +1518,7 @@
           indexAxis: 'y',
           animation: { duration: 750, easing: 'easeOutQuart', delay: (c) => (c.type === 'data' && c.mode === 'default' ? c.dataIndex * 45 : 0) },
           scales: {
-            x: { beginAtZero: true, border: { display: false }, ticks: { precision: 0 }, grid: { color: 'rgba(48, 38, 59, .07)', drawTicks: false } },
+            x: { beginAtZero: true, border: { display: false }, ticks: { precision: 0 }, grid: { color: 'rgba(23, 37, 30, .06)', drawTicks: false } },
             y: { grid: { display: false }, border: { display: false }, ticks: { autoSkip: false, callback(v) { const l = this.getLabelForValue(v); return l.length > 26 ? `${l.slice(0, 25)}…` : l; } } }
           },
           plugins: { tooltip: { callbacks: { label: (c) => ` ${c.parsed.x} ${c.parsed.x === 1 ? 'inquiry' : 'inquiries'}` } } }
@@ -1561,7 +1561,7 @@
       });
       const rows = Array.from(map.values()).sort((a, b) => b.count - a.count).slice(0, 10);
       if (!rows.length) { Charts.upsert('chart-assignee', null, State.cols.status ? 'No open inquiries — all caught up.' : 'No inquiries yet.'); return; }
-      Charts.hbar('chart-assignee', rows.map((r) => r.label), rows.map((r) => r.count), '#8E7BAA');
+      Charts.hbar('chart-assignee', rows.map((r) => r.label), rows.map((r) => r.count), '#20A675');
     },
 
     destroyAll() {
