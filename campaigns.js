@@ -166,7 +166,7 @@ window.IkrisCampaigns = (function () {
     return t;
   }
 
-  function statTiles(t) {
+  function statTiles(t, clickable) {
     const tiles = [
       ['Sent', t.sent, `of ${num(t.total)} contacts`, 'sent'],
       ['Delivered', t.delivered, pct(t.delivered, t.sent) + ' of sent', 'delivered'],
@@ -174,6 +174,14 @@ window.IkrisCampaigns = (function () {
       ['Replied', t.replied, pct(t.replied, t.delivered) + ' of delivered', 'replied'],
       ['Failed', t.failed, pct(t.failed, t.total) + ' of contacts', 'failed']
     ];
+    if (clickable) {
+      return tiles.map(([label, v, sub, cls]) => `
+      <button type="button" class="cmp-stat cmp-stat--${cls} cmp-stat--btn${S.detail && S.detail.filter === cls ? ' is-active' : ''}" data-rec-filter="${cls}" aria-pressed="${S.detail && S.detail.filter === cls ? 'true' : 'false'}" title="Show only ${label.toLowerCase()} contacts">
+        <span class="cmp-stat__label">${label}</span>
+        <span class="cmp-stat__value">${num(v)}</span>
+        <span class="cmp-stat__sub">${esc(sub)}</span>
+      </button>`).join('');
+    }
     return tiles.map(([label, v, sub, cls]) => `
       <div class="cmp-stat cmp-stat--${cls}">
         <span class="cmp-stat__label">${label}</span>
@@ -922,7 +930,7 @@ window.IkrisCampaigns = (function () {
       await invoke({ action: 'cancel_campaign', id });
       await loadCampaigns(); renderAll();
       const c = S.campaigns.find((x) => x.id === id);
-      if (c) { renderSchedPanel(c); $('#cmp-detail-stats').innerHTML = statTiles(Object.assign({ total: c.total }, S.stats.get(c.id) || {})); }
+      if (c) { renderSchedPanel(c); if (S.detail && S.detail.campaign.id === c.id) { S.detail.campaign = c; detailStatsTiles(); } }
       ctx.toast({ type: 'success', title: 'Scheduled campaign cancelled. Nothing was sent.', timeout: 5000 });
     } catch (err) {
       $('#sched-msg').textContent = err.message;
@@ -931,13 +939,55 @@ window.IkrisCampaigns = (function () {
   }
 
   /* ---------------- campaign details ---------------- */
+  const REC_LABEL = { sent: 'Sent', delivered: 'Delivered', read: 'Read', failed: 'Failed', queued: 'Sending', pending: 'Waiting' };
+  const REC_FILTERS = {
+    sent: (r) => ['sent', 'delivered', 'read'].includes(r.st),
+    delivered: (r) => ['delivered', 'read'].includes(r.st),
+    read: (r) => r.st === 'read',
+    replied: (r) => r.replied,
+    failed: (r) => r.st === 'failed'
+  };
+  const REC_NAMES = { sent: 'Sent', delivered: 'Delivered', read: 'Read', replied: 'Replied', failed: 'Failed' };
+
+  function detailStatsTiles() {
+    const c = S.detail.campaign;
+    $('#cmp-detail-stats').innerHTML = statTiles(Object.assign({ total: c.total }, S.stats.get(c.id) || {}), !!S.detail.rows);
+  }
+
+  function shownRecipients() {
+    const d = S.detail;
+    if (!d || !d.rows) return [];
+    return d.filter ? d.rows.filter(REC_FILTERS[d.filter]) : d.rows;
+  }
+
+  function renderDetailRows() {
+    const d = S.detail;
+    if (!d || !d.rows) return;
+    const list = shownRecipients();
+    $('#cmp-detail-rows').innerHTML = list.map((r) => `<tr data-open-conv="${esc(r.conv || '')}" tabindex="0">
+          <td>${esc(r.name)}</td>
+          <td class="mono small">${esc(phoneLabel(r.phone))}</td>
+          <td><span class="rec-st rec-st--${esc(r.st)}">${esc(REC_LABEL[r.st] || r.st)}</span>${r.replied ? ' <span class="rec-st rec-st--replied">Replied</span>' : ''}</td>
+          <td class="small muted rec-note" title="${esc(r.note)}">${esc(r.note)}</td>
+        </tr>`).join('') || `<tr><td colspan="4" class="cmp-empty">${d.filter ? `No ${REC_NAMES[d.filter].toLowerCase()} contacts.` : 'No contacts.'}</td></tr>`;
+    const bar = $('#cmp-detail-bar');
+    bar.hidden = false;
+    $('#cmp-detail-showing').innerHTML = d.filter
+      ? `Showing <b>${esc(REC_NAMES[d.filter])}</b>: ${num(list.length)} of ${num(d.rows.length)} · <button type="button" class="link-btn" data-rec-filter="">Show all</button>`
+      : `Showing all ${num(d.rows.length)} contacts · click a box above to filter`;
+    $('#cmp-detail-xlsx').disabled = !list.length;
+    detailStatsTiles();
+  }
+
   async function openDetail(id) {
     const c = S.campaigns.find((x) => x.id === id);
     if (!c) return;
+    S.detail = { campaign: c, rows: null, filter: '' };
     $('#cmp-detail-title').textContent = c.name;
     $('#cmp-detail-sub').textContent = `Template ${c.template_name} · ${dateTime(c.created_at)} · by ${c.created_by_name || c.created_by}`;
     renderSchedPanel(c);
-    $('#cmp-detail-stats').innerHTML = statTiles(Object.assign({ total: c.total }, S.stats.get(c.id) || {}));
+    detailStatsTiles();
+    $('#cmp-detail-bar').hidden = true;
     $('#cmp-detail-rows').innerHTML = '<tr><td colspan="4" class="cmp-empty"><span class="spinner" aria-hidden="true"></span> Loading…</td></tr>';
     openDialog('cmp-detail');
     try {
@@ -948,20 +998,74 @@ window.IkrisCampaigns = (function () {
         const { data } = await client().from('chat_messages').select('id, delivery_status, error').in('id', ids.slice(i, i + 200));
         (data || []).forEach((m) => msgs.set(m.id, m));
       }
-      const label = { sent: 'Sent', delivered: 'Delivered', read: 'Read', failed: 'Failed', queued: 'Sending', pending: 'Waiting' };
-      $('#cmp-detail-rows').innerHTML = (recs || []).map((r) => {
+      // replies: any incoming message in the same chat after the campaign message was sent
+      const convIds = [...new Set((recs || []).map((r) => r.conversation_id).filter(Boolean))];
+      const since = (recs || []).map((r) => r.sent_at).filter(Boolean).sort()[0];
+      const lastIn = new Map();
+      if (since) {
+        for (let i = 0; i < convIds.length; i += 200) {
+          const { data } = await client().from('chat_messages').select('conversation_id, created_at')
+            .in('conversation_id', convIds.slice(i, i + 200)).eq('direction', 'in').gt('created_at', since);
+          (data || []).forEach((m) => { if (!lastIn.has(m.conversation_id) || m.created_at > lastIn.get(m.conversation_id)) lastIn.set(m.conversation_id, m.created_at); });
+        }
+      }
+      if (!S.detail || S.detail.campaign.id !== id) return;
+      S.detail.rows = (recs || []).map((r) => {
         const m = msgs.get(r.message_id);
-        const st = (m && m.delivery_status) || r.status;
-        const note = (m && m.error) || r.error || '';
-        return `<tr data-open-conv="${esc(r.conversation_id || '')}" tabindex="0">
-          <td>${esc(r.customer_name || 'Unknown')}</td>
-          <td class="mono small">${esc(phoneLabel(r.phone))}</td>
-          <td><span class="rec-st rec-st--${esc(st)}">${esc(label[st] || st)}</span></td>
-          <td class="small muted rec-note" title="${esc(note)}">${esc(note)}</td>
-        </tr>`;
-      }).join('') || '<tr><td colspan="4" class="cmp-empty">No contacts.</td></tr>';
+        const st = (r.status === 'failed' || (m && m.delivery_status === 'failed')) ? 'failed' : ((m && m.delivery_status) || r.status);
+        const inAt = lastIn.get(r.conversation_id);
+        return {
+          name: r.customer_name || 'Unknown', phone: r.phone, st, conv: r.conversation_id,
+          note: (m && m.error) || r.error || '',
+          replied: !!(inAt && r.sent_at && inAt > r.sent_at)
+        };
+      });
+      renderDetailRows();
     } catch (_) {
       $('#cmp-detail-rows').innerHTML = '<tr><td colspan="4" class="cmp-empty">Could not load the contacts.</td></tr>';
+    }
+  }
+
+  let xlsxLib = null;
+  function loadXlsx() {
+    if (window.XLSX) return Promise.resolve(window.XLSX);
+    if (xlsxLib) return xlsxLib;
+    xlsxLib = new Promise((resolve, reject) => {
+      const sc = document.createElement('script');
+      sc.src = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';
+      sc.onload = () => (window.XLSX ? resolve(window.XLSX) : reject(new Error('Excel library missing')));
+      sc.onerror = () => { xlsxLib = null; reject(new Error('Could not load the Excel library')); };
+      document.head.appendChild(sc);
+    });
+    return xlsxLib;
+  }
+
+  async function downloadDetailXlsx() {
+    const d = S.detail;
+    const list = shownRecipients();
+    if (!d || !list.length) return;
+    const btn = $('#cmp-detail-xlsx');
+    btn.disabled = true;
+    try {
+      const X = await loadXlsx();
+      const rows = list.map((r) => ({
+        Contact: r.name,
+        Number: '+' + String(r.phone || '').replace(/\D/g, ''),
+        Status: REC_LABEL[r.st] || r.st,
+        Replied: r.replied ? 'Yes' : 'No',
+        Note: r.note
+      }));
+      const ws = X.utils.json_to_sheet(rows, { header: ['Contact', 'Number', 'Status', 'Replied', 'Note'] });
+      ws['!cols'] = [{ wch: 28 }, { wch: 16 }, { wch: 11 }, { wch: 8 }, { wch: 70 }];
+      const wb = X.utils.book_new();
+      X.utils.book_append_sheet(wb, ws, (d.filter ? REC_NAMES[d.filter] : 'All contacts').slice(0, 31));
+      const safe = String(d.campaign.name || 'campaign').replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-') || 'campaign';
+      X.writeFile(wb, `${safe}-${d.filter ? REC_NAMES[d.filter].toLowerCase() : 'all'}.xlsx`);
+    } catch (e) {
+      console.error(e);
+      ctx.toast({ type: 'error', title: 'Could not create the Excel file. Please try again.', timeout: 6000 });
+    } finally {
+      btn.disabled = !shownRecipients().length;
     }
   }
 
@@ -1038,6 +1142,9 @@ window.IkrisCampaigns = (function () {
       if (sCancel) { cancelScheduled(sCancel.dataset.schedCancel, sCancel); return; }
       const row = e.target.closest('#cmp-rows [data-cmp]');
       if (row) { openDetail(row.dataset.cmp); return; }
+      const recF = e.target.closest('#cmp-detail [data-rec-filter]');
+      if (recF && S.detail && S.detail.rows) { const f = recF.dataset.recFilter; S.detail.filter = S.detail.filter === f ? '' : f; renderDetailRows(); return; }
+      if (e.target.closest('#cmp-detail-xlsx')) { downloadDetailXlsx(); return; }
       const rec = e.target.closest('#cmp-detail-rows [data-open-conv]');
       if (rec && rec.dataset.openConv && chat()) { closeDialogs(); chat().openConversation(rec.dataset.openConv); return; }
       if (e.target.closest('[data-cmp-close]') || e.target === $('#cmp-scrim')) { closeDialogs(); return; }

@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500&family=IBM+Plex+Sans:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=20261201a">
+  <link rel="stylesheet" href="style.css?v=20261209b">
   <link rel="stylesheet" href="theme.css?v=20261104c">
 </head>
 <body>
@@ -1092,6 +1092,10 @@ Content-Type: application/json
       <div class="modal__body">
         <div class="cmp-sched" id="cmp-detail-sched" hidden></div>
         <div class="cmp-stats cmp-stats--sm" id="cmp-detail-stats"></div>
+        <div class="cmp-detail-bar" id="cmp-detail-bar" hidden>
+          <span class="small muted" id="cmp-detail-showing"></span>
+          <button type="button" class="btn btn--outline btn--sm" id="cmp-detail-xlsx"><svg aria-hidden="true"><use href="#i-download"/></svg>Download Excel</button>
+        </div>
         <div class="table-wrap"><table class="table cmp-rec"><thead><tr><th>Contact</th><th>Number</th><th>Status</th><th>Note</th></tr></thead><tbody id="cmp-detail-rows"></tbody></table></div>
       </div>
     </div>
@@ -1269,7 +1273,7 @@ Content-Type: application/json
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
   <script src="chat.js?v=20261104c"></script>
   <script src="contacts.js?v=20261209a"></script>
-  <script src="campaigns.js?v=20261209a"></script>
+  <script src="campaigns.js?v=20261209b"></script>
   <script src="integrations.js?v=20261104c"></script>
   <script src="hr.js?v=20261201a"></script>
   <script src="kb.js?v=20261201a"></script>

@@ -1263,3 +1263,12 @@ td.is-bad, .num.is-bad { color: var(--error); font-weight: 600; }
 .kb-msg { margin: 0 20px; }
 #kb-main .ct-pager > span:last-child { display: inline-flex; gap: 8px; }
 @media (max-width: 640px) { .kb-grid { grid-template-columns: 1fr; } }
+
+/* ===== Campaign details: filter by box + Excel ===== */
+.cmp-stat--btn { font: inherit; text-align: left; cursor: pointer; border: 1px solid transparent; }
+.cmp-stat--btn:hover { border-color: var(--stat, var(--line)); }
+.cmp-stat--btn:focus-visible { outline: 2px solid var(--stat, var(--navy-600)); outline-offset: 2px; }
+.cmp-stat--btn.is-active { border-color: var(--stat, var(--navy-600)); box-shadow: 0 0 0 2px var(--stat, var(--navy-600)) inset; }
+.cmp-detail-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 12px 0 8px; }
+.cmp-detail-bar .link-btn { background: none; border: 0; padding: 0; color: var(--navy-600); text-decoration: underline; cursor: pointer; font: inherit; }
+.rec-st--replied { background: #F4E7DB; color: #8A4B1F; }
