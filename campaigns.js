@@ -977,12 +977,76 @@ window.IkrisCampaigns = (function () {
       : `Showing all ${num(d.rows.length)} contacts · click a box above to filter`;
     $('#cmp-detail-xlsx').disabled = !list.length;
     detailStatsTiles();
+    renderRetry();
+  }
+
+  /* ---------- resend to contacts Meta's marketing limit blocked ---------- */
+  function retryTargets() {
+    const d = S.detail;
+    if (!d || !d.rows) return [];
+    const blocked = new Set((contactsApi() ? contactsApi().list() : []).filter((c) => c.opted_out || c.wa_invalid).map((c) => c.phone));
+    const seen = new Set();
+    return d.rows.filter((r) => r.limited && !blocked.has(r.phone) && !seen.has(r.conv) && seen.add(r.conv));
+  }
+
+  function renderRetry() {
+    const box = $('#cmp-retry');
+    const d = S.detail;
+    const list = retryTargets();
+    if (!d || !list.length) { box.hidden = true; box.innerHTML = ''; return; }
+    const lastSent = d.rows.map((r) => r.sentAt).filter(Boolean).sort().pop();
+    const suggested = Math.max(lastSent ? new Date(lastSent).getTime() + 24 * 3600 * 1000 : 0, Date.now() + 10 * 60 * 1000);
+    const already = S.campaigns.filter((c) => c.id !== d.campaign.id && c.name === `${d.campaign.name} - retry` && c.status !== 'cancelled');
+    box.hidden = false;
+    box.innerHTML = `
+      <div class="cmp-retry__text">
+        <b>${num(list.length)} contact${list.length === 1 ? '' : 's'} did not get this message because of WhatsApp's marketing limit.</b>
+        <span class="muted small">Their numbers are fine. Meta limits how many marketing messages one person can get, so send again after about 24 hours. A new campaign "${esc(d.campaign.name)} - retry" is made with the same template, only for these contacts.${already.length ? ` <b>Note:</b> a retry campaign already exists (${esc(dateTime(already[0].created_at))}).` : ''}</span>
+      </div>
+      <div class="cmp-retry__act">
+        <label class="small" for="cmp-retry-at">Send at</label>
+        <input type="datetime-local" id="cmp-retry-at" value="${esc(toLocalInput(new Date(suggested)))}" min="${esc(toLocalInput(new Date(Date.now() + MIN_LEAD)))}">
+        <button type="button" class="btn btn--wa btn--sm" id="cmp-retry-btn">${S.retryArmed ? `Confirm: resend to ${num(list.length)}` : `Resend to ${num(list.length)} failed`}</button>
+      </div>
+      <p class="form-msg is-bad small" id="cmp-retry-msg" role="alert"></p>`;
+  }
+
+  async function sendRetry() {
+    const d = S.detail;
+    const list = retryTargets();
+    const msg = $('#cmp-retry-msg');
+    if (!d || !list.length) return;
+    const when = readWhen($('#cmp-retry-at'));
+    if (when.error) { msg.textContent = when.error; return; }
+    if (!S.retryArmed) { S.retryArmed = true; $('#cmp-retry-btn').textContent = `Confirm: resend to ${num(list.length)}`; return; }
+    const btn = $('#cmp-retry-btn');
+    btn.disabled = true; btn.setAttribute('aria-busy', 'true');
+    try {
+      const c = d.campaign;
+      const res = await invoke({
+        action: 'send_campaign', name: `${c.name} - retry`, template_name: c.template_name, language: c.template_language,
+        variables: c.variables || {}, conversation_ids: list.map((r) => r.conv), department: c.department || null,
+        scheduled_at: when.iso
+      });
+      S.retryArmed = false;
+      closeDialogs();
+      await loadCampaigns(); renderAll();
+      ctx.toast({ type: 'success', title: `Resend scheduled for ${shortWhen(res.campaign.scheduled_at)}.`, body: `<p class="muted small" style="margin-top:4px">${num(res.campaign.total)} contacts will get "${esc(c.template_name)}" again. You can change the time or cancel it from the campaign list.</p>`, timeout: 8000 });
+    } catch (err) {
+      msg.textContent = err.message;
+      S.retryArmed = false;
+      btn.textContent = `Resend to ${num(list.length)} failed`;
+    } finally {
+      btn.disabled = false; btn.setAttribute('aria-busy', 'false');
+    }
   }
 
   async function openDetail(id) {
     const c = S.campaigns.find((x) => x.id === id);
     if (!c) return;
     S.detail = { campaign: c, rows: null, filter: '' };
+    S.retryArmed = false;
+    $('#cmp-retry').hidden = true;
     $('#cmp-detail-title').textContent = c.name;
     $('#cmp-detail-sub').textContent = `Template ${c.template_name} · ${dateTime(c.created_at)} · by ${c.created_by_name || c.created_by}`;
     renderSchedPanel(c);
@@ -1014,10 +1078,13 @@ window.IkrisCampaigns = (function () {
         const m = msgs.get(r.message_id);
         const st = (r.status === 'failed' || (m && m.delivery_status === 'failed')) ? 'failed' : ((m && m.delivery_status) || r.status);
         const inAt = lastIn.get(r.conversation_id);
+        const note = (m && m.error) || r.error || '';
         return {
-          name: r.customer_name || 'Unknown', phone: r.phone, st, conv: r.conversation_id,
-          note: (m && m.error) || r.error || '',
-          replied: !!(inAt && r.sent_at && inAt > r.sent_at)
+          name: r.customer_name || 'Unknown', phone: r.phone, st, conv: r.conversation_id, sentAt: r.sent_at,
+          note,
+          replied: !!(inAt && r.sent_at && inAt > r.sent_at),
+          // Meta's per-person marketing limit (or its test group): the number is fine, so it can be tried again later
+          limited: st === 'failed' && !!r.conversation_id && /limited marketing|WhatsApp experiment/i.test(note)
         };
       });
       renderDetailRows();
@@ -1145,6 +1212,7 @@ window.IkrisCampaigns = (function () {
       const recF = e.target.closest('#cmp-detail [data-rec-filter]');
       if (recF && S.detail && S.detail.rows) { const f = recF.dataset.recFilter; S.detail.filter = S.detail.filter === f ? '' : f; renderDetailRows(); return; }
       if (e.target.closest('#cmp-detail-xlsx')) { downloadDetailXlsx(); return; }
+      if (e.target.closest('#cmp-retry-btn')) { sendRetry(); return; }
       const rec = e.target.closest('#cmp-detail-rows [data-open-conv]');
       if (rec && rec.dataset.openConv && chat()) { closeDialogs(); chat().openConversation(rec.dataset.openConv); return; }
       if (e.target.closest('[data-cmp-close]') || e.target === $('#cmp-scrim')) { closeDialogs(); return; }

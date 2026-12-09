@@ -1272,3 +1272,9 @@ td.is-bad, .num.is-bad { color: var(--error); font-weight: 600; }
 .cmp-detail-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 12px 0 8px; }
 .cmp-detail-bar .link-btn { background: none; border: 0; padding: 0; color: var(--navy-600); text-decoration: underline; cursor: pointer; font: inherit; }
 .rec-st--replied { background: #F4E7DB; color: #8A4B1F; }
+.cmp-retry { display: flex; gap: 12px 16px; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; margin: 12px 0 0; padding: 12px 14px; border-radius: 12px; background: #FFF4E5; border: 1px solid #F0D3A8; }
+.cmp-retry__text { display: flex; flex-direction: column; gap: 4px; flex: 1 1 320px; }
+.cmp-retry__act { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.cmp-retry__act input { min-height: 34px; }
+.cmp-retry .form-msg { flex-basis: 100%; margin: 0; }
+.cmp-retry .form-msg:empty { display: none; }
