@@ -652,3 +652,19 @@ input[type=checkbox], input[type=radio] { accent-color: var(--navy-600); }
 
 /* WhatsApp-style sending: retry link on a message that could not be sent */
 .msg__retry { font-size: 11.5px; font-weight: 700; margin-left: 6px; padding: 0; color: var(--navy-600); text-decoration: underline; background: none; border: 0; cursor: pointer; }
+
+/* ---------- Fit on short screens (16 Dec 2026) ----------
+   The sidebar scrolls inside itself instead of spilling below the green panel,
+   and the chat page fits the window exactly, so the page no longer slides up
+   when the message box gets focus. */
+.sidebar { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
+.sidebar::-webkit-scrollbar { width: 0; height: 0; }
+@media (max-height: 760px) {
+  .nav__item { padding-top: 7px; padding-bottom: 7px; }
+  .nav__label { padding-top: 10px; padding-bottom: 4px; }
+  .sidebar__brand { padding-bottom: 12px; }
+}
+.content:has(.view--chat:not([hidden])) { padding-bottom: 16px; }
+@media (min-width: 861px) {
+  .chat { height: calc(100dvh - 69px - 26px - 16px); min-height: 420px; }
+}
