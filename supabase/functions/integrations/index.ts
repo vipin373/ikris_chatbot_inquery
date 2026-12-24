@@ -530,7 +530,7 @@ async function sendTemplateForClient(caller: { actor: string; clientId: string |
   // Conversation for this number (one per phone, shared with the chatbot inbox).
   let { data: conv } = await admin.from("chat_conversations").select("id, status").eq("customer_phone", to).maybeSingle();
   if (!conv) {
-    const ins = await admin.from("chat_conversations").insert({ customer_phone: to, customer_name: clean(b.recipient_name, 80), status: "resolved" }).select("id, status").single();
+    const ins = await admin.from("chat_conversations").insert({ customer_phone: to, customer_name: clean(b.recipient_name, 80), status: "open" }).select("id, status").single();
     conv = ins.data ?? (await admin.from("chat_conversations").select("id, status").eq("customer_phone", to).maybeSingle()).data;
   }
   if (!conv) {
@@ -553,6 +553,8 @@ async function sendTemplateForClient(caller: { actor: string; clientId: string |
   await admin.from("integration_wa_sends").update({ status: r.ok ? "sent" : "failed", message_id: msg?.id ?? null, wa_message_id: waId, error, updated_at: now }).eq("id", send.id);
   await metric({ integration: WA_SEND_SLUG, endpoint: `send_template ${name}`, method: "POST", status_code: r.status || null, ok: r.ok, duration_ms: r.ms, error, source: caller.clientId ? "project-key" : "request", client_id: caller.clientId });
   if (caller.clientId) await admin.from("integration_clients").update({ last_used_at: now }).eq("id", caller.clientId);
+  // Keep order-update chats visible in the Logistics inbox (default view = Open).
+  if (msg && ["resolved", "closed"].includes(conv.status)) await admin.from("chat_conversations").update({ status: "open" }).eq("id", conv.id);
   return { ok: r.ok, duplicate: false, status: r.ok ? "sent" : "failed", message_id: msg?.id ?? null, wa_message_id: waId, error };
 }
 
