@@ -236,6 +236,14 @@ async function testManaged(integ: Integration, userToken: string | null) {
     const n = Array.isArray(out?.data?.data) ? out.data.data.length : null;
     return { ok, http: out?.status ?? r.status, ms: r.ms, message: ok ? `Meta answered: ${n ?? 0} message template(s) on the WhatsApp Business account.` : (out?.data?.error?.message ?? out?.error ?? r.error ?? "WhatsApp did not answer."), endpoint: "message_templates (via n8n)" };
   }
+  if (integ.slug === WA_SEND_SLUG) {
+    const r = await waApi({ action: "list_templates" });
+    const list = Array.isArray(r.data?.data) ? r.data.data : [];
+    const allowedTpl: string[] = Array.isArray(integ.config?.allowed_templates) ? integ.config.allowed_templates.map(String) : [];
+    const approved = list.filter((t: any) => allowedTpl.includes(t.name) && t.status === "APPROVED").map((t: any) => t.name);
+    return { ok: r.ok, http: r.status, ms: r.ms, endpoint: "message_templates (via n8n)",
+      message: r.ok ? `WhatsApp is reachable. Allowed templates approved: ${approved.length ? approved.join(", ") : "none yet"} (of ${allowedTpl.length}).` : (r.error ?? "WhatsApp did not answer.") };
+  }
   if (integ.slug === "openrouter") {
     const url = await setting("openrouter_health_url");
     if (!url) return { ok: false, http: 0, ms: 0, message: "Health check URL is not configured.", endpoint: "key" };
@@ -411,6 +419,7 @@ async function proxyRequest(caller: { actor: string; clientId: string | null; al
   if (!integ) throw new Fail(404, "Unknown integration.");
   if (caller.allowed && !caller.allowed.includes(slug)) throw new Fail(403, "This key may not use that integration.");
   if (!integ.enabled) throw new Fail(409, "This integration is disabled.");
+  if (integ.slug === WA_SEND_SLUG && integ.config?.key_usable === true) return await sendTemplateForClient(caller, integ, b);
   if (integ.managed_by !== "center") throw new Fail(400, "This integration is managed in n8n; call its n8n workflow instead.");
   if (caller.clientId) {
     const since = new Date(Date.now() - 60_000).toISOString();
@@ -433,6 +442,118 @@ async function proxyRequest(caller: { actor: string; clientId: string | null; al
   await metric({ integration: slug, endpoint: url.pathname, method, status_code: r.status || null, ok: r.ok, duration_ms: r.ms, error: r.ok ? null : r.error, source: caller.clientId ? "project-key" : "request", client_id: caller.clientId });
   if (caller.clientId) await admin.from("integration_clients").update({ last_used_at: new Date().toISOString() }).eq("id", caller.clientId);
   return { ok: r.ok, status: r.status, data: parseJson(r.text) ?? r.text.slice(0, 1_000_000), error: r.ok ? null : r.error };
+}
+
+// ---------------------------------------------------------------- WhatsApp template send (for other Ikris projects)
+//  POST { action: "request", integration: "wa_templates_send",
+//         to: "9198…", template: "logistics_order_status_update", language: "en",
+//         variables: ["…", "…"], recipient_name?: "…", idempotency_key?: "…" }
+//  Sends ONLY approved templates listed in the integration's config.allowed_templates,
+//  through the chatbot's number (n8n holds the Meta token). Delivery receipts reach the
+//  caller through its callback URL as "message.status" events (match on wa_message_id).
+const WA_SEND_SLUG = "wa_templates_send";
+const WA_SEND_PER_HOUR = 300;
+
+function normalizePhone(v: unknown) {
+  let d = String(v ?? "").replace(/\D/g, "");
+  if (d.startsWith("00")) d = d.slice(2);
+  if (d.length === 11 && d.startsWith("0")) d = d.slice(1);
+  if (d.length === 10 && /^[6-9]/.test(d)) d = "91" + d;          // Indian mobile without country code
+  return /^[1-9]\d{9,14}$/.test(d) ? d : null;
+}
+// Meta rejects template parameters that contain new lines, tabs or more than 4 spaces in a row.
+const tplParam = (v: unknown) => {
+  const s = String(v ?? "").replace(/[\r\n\t]+/g, " ").replace(/ {4,}/g, "   ").trim().slice(0, 500);
+  return s || "-";
+};
+const fillTpl = (text: string | null, values: string[]) =>
+  String(text ?? "").replace(/\{\{\s*(\d+)\s*\}\}/g, (_m, n) => values[Number(n) - 1] ?? `{{${n}}}`);
+
+async function waApi(payload: Record<string, unknown>) {
+  const url = await setting("wa_api_webhook_url");
+  if (!url) return { ok: false, status: 0, data: null as any, error: "WhatsApp API is not configured.", ms: 0 };
+  const r = await safeFetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-ikris-secret": await setting("send_webhook_secret") },
+    body: JSON.stringify(payload),
+  }, 30000);
+  const out = parseJson(r.text) ?? {};
+  const data = out.data ?? null;
+  const metaErr = data?.error;
+  const error = metaErr
+    ? clean(metaErr.error_user_msg || metaErr.error_data?.details || metaErr.message, 300)
+    : (out.ok === false || !r.ok ? clean(out.error ?? r.error ?? `HTTP ${r.status}`, 300) : null);
+  return { ok: r.ok && out.ok !== false && !metaErr, status: Number(out.status ?? r.status) || 0, data, error, ms: r.ms };
+}
+
+async function sendTemplateForClient(caller: { actor: string; clientId: string | null }, integ: Integration, b: Record<string, any>) {
+  const to = normalizePhone(b.to);
+  if (!to) throw new Fail(400, "\"to\" must be a WhatsApp number with country code, e.g. 9198XXXXXXXX.");
+  const name = String(b.template ?? "").trim();
+  const language = String(b.language ?? "en").trim() || "en";
+  const allowedTpl: string[] = Array.isArray(integ.config?.allowed_templates) ? integ.config.allowed_templates.map(String) : [];
+  if (!allowedTpl.includes(name)) throw new Fail(403, "This template may not be sent with a project key.");
+  const { data: tpl } = await admin.from("wa_templates").select("*").eq("name", name).eq("language", language).maybeSingle();
+  if (!tpl) throw new Fail(404, "Template not found.");
+  if (tpl.status !== "APPROVED") throw new Fail(409, `Template is ${String(tpl.status ?? "not approved").toLowerCase()} - only approved templates can be sent.`);
+  if (!tpl.sendable || (tpl.header_vars ?? 0) > 0 || (tpl.header_format && tpl.header_format !== "TEXT")) throw new Fail(409, "This template needs inputs that project keys cannot supply.");
+  const raw = Array.isArray(b.variables) ? b.variables : [];
+  if (raw.length !== (tpl.body_vars ?? 0)) throw new Fail(400, `"variables" must contain exactly ${tpl.body_vars ?? 0} value(s).`);
+  const values = raw.map(tplParam);
+  const idem = clean(b.idempotency_key, 120);
+
+  // Same idempotency key again → return the first result, never send twice.
+  if (idem) {
+    const { data: prev } = await admin.from("integration_wa_sends").select("*").eq("actor", caller.actor).eq("idem_key", idem).maybeSingle();
+    if (prev) return { ok: prev.status !== "failed", duplicate: true, status: prev.status, message_id: prev.message_id, wa_message_id: prev.wa_message_id, error: prev.error };
+  }
+  const since = new Date(Date.now() - 3600_000).toISOString();
+  const { count } = await admin.from("integration_wa_sends").select("id", { count: "exact", head: true }).eq("actor", caller.actor).gte("created_at", since);
+  if ((count ?? 0) >= WA_SEND_PER_HOUR) throw new Fail(429, `Rate limit: max ${WA_SEND_PER_HOUR} WhatsApp messages per hour per key.`);
+
+  const { data: send, error: sendErr } = await admin.from("integration_wa_sends")
+    .insert({ client_id: caller.clientId, actor: caller.actor, idem_key: idem, to_phone: to, template_name: name }).select("id").single();
+  if (sendErr) {
+    if (idem && sendErr.code === "23505") {
+      const { data: prev } = await admin.from("integration_wa_sends").select("*").eq("actor", caller.actor).eq("idem_key", idem).maybeSingle();
+      return { ok: prev?.status !== "failed", duplicate: true, status: prev?.status ?? "processing", message_id: prev?.message_id ?? null, wa_message_id: prev?.wa_message_id ?? null, error: prev?.error ?? null };
+    }
+    throw new Fail(500, "Could not record the send request.");
+  }
+
+  let senderName = "Ikris Logistics";
+  if (caller.clientId) {
+    const { data: c } = await admin.from("integration_clients").select("name").eq("id", caller.clientId).maybeSingle();
+    if (c?.name) senderName = String(c.name).slice(0, 80);
+  }
+
+  // Conversation for this number (one per phone, shared with the chatbot inbox).
+  let { data: conv } = await admin.from("chat_conversations").select("id, status").eq("customer_phone", to).maybeSingle();
+  if (!conv) {
+    const ins = await admin.from("chat_conversations").insert({ customer_phone: to, customer_name: clean(b.recipient_name, 80), status: "resolved" }).select("id, status").single();
+    conv = ins.data ?? (await admin.from("chat_conversations").select("id, status").eq("customer_phone", to).maybeSingle()).data;
+  }
+  if (!conv) {
+    await admin.from("integration_wa_sends").update({ status: "failed", error: "Could not open a conversation.", updated_at: new Date().toISOString() }).eq("id", send.id);
+    throw new Fail(500, "Could not open a conversation for this number.");
+  }
+
+  const rendered = [tpl.header_text ? `*${tpl.header_text}*` : null, fillTpl(tpl.body_text, values), tpl.footer_text ? `_${tpl.footer_text}_` : null].filter(Boolean).join("\n\n");
+  const { data: msg } = await admin.from("chat_messages").insert({
+    conversation_id: conv.id, direction: "out", sender_type: "agent", sender_name: senderName, sender_email: null,
+    body: rendered, template_name: name, delivery_status: "queued", is_read: true,
+  }).select("id").single();
+
+  const components = values.length ? [{ type: "body", parameters: values.map((t) => ({ type: "text", text: t })) }] : [];
+  const r = await waApi({ action: "send_template", to, name, language, components });
+  const waId = r.ok ? clean(r.data?.messages?.[0]?.id, 200) : null;
+  const error = r.ok ? null : (r.error ?? "WhatsApp rejected the message.");
+  const now = new Date().toISOString();
+  if (msg) await admin.from("chat_messages").update({ delivery_status: r.ok ? "sent" : "failed", wa_message_id: waId, error }).eq("id", msg.id);
+  await admin.from("integration_wa_sends").update({ status: r.ok ? "sent" : "failed", message_id: msg?.id ?? null, wa_message_id: waId, error, updated_at: now }).eq("id", send.id);
+  await metric({ integration: WA_SEND_SLUG, endpoint: `send_template ${name}`, method: "POST", status_code: r.status || null, ok: r.ok, duration_ms: r.ms, error, source: caller.clientId ? "project-key" : "request", client_id: caller.clientId });
+  if (caller.clientId) await admin.from("integration_clients").update({ last_used_at: now }).eq("id", caller.clientId);
+  return { ok: r.ok, duplicate: false, status: r.ok ? "sent" : "failed", message_id: msg?.id ?? null, wa_message_id: waId, error };
 }
 
 // ---------------------------------------------------------------- webhooks (callback URLs)
@@ -535,8 +656,9 @@ async function createClientKey(actor: string, b: Record<string, any>) {
   if (!name) throw new Fail(400, "Name the project that will use this key.");
   const allowed = Array.isArray(b.allowed) ? b.allowed.map(String).filter((s: string) => /^[a-z0-9_-]+$/.test(s)) : [];
   if (!allowed.length) throw new Fail(400, "Choose at least one integration this key may use.");
-  const { data: integs } = await admin.from("integrations").select("slug").in("slug", allowed).eq("managed_by", "center");
-  if ((integs ?? []).length !== allowed.length) throw new Fail(400, "Keys can only use integrations configured in this center.");
+  const { data: integs } = await admin.from("integrations").select("slug, managed_by, config").in("slug", allowed);
+  const usable = (integs ?? []).filter((i: any) => i.managed_by === "center" || i.config?.key_usable === true);
+  if (usable.length !== allowed.length) throw new Fail(400, "Keys can only use integrations configured in this center.");
   const days = Number(b.expires_days ?? 90);
   const expires_at = days > 0 ? new Date(Date.now() + Math.min(days, 730) * 86400_000).toISOString() : null;
   const key = randomToken("ikr_live_", 32);

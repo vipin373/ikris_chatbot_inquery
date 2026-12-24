@@ -691,8 +691,13 @@ function verify(req, secret) {
 x-ikris-key: ikr_live_…
 Content-Type: application/json
 
-{ "action": "request", "integration": "my_integration", "method": "GET", "path": "/status" }</code></pre>
-                  <p class="small muted">Ikris adds the stored credential on the server and returns <span class="mono">{ status, ms, body }</span>. Limit: 60 requests per minute per key.</p>
+{ "action": "request", "integration": "my_integration", "method": "GET", "path": "/status" }
+
+// WhatsApp template through the chatbot number (approved templates only)
+{ "action": "request", "integration": "wa_templates_send",
+  "to": "9198XXXXXXXX", "template": "logistics_order_status_update", "language": "en",
+  "variables": ["…", "…"], "idempotency_key": "order-1024-shipped" }</code></pre>
+                  <p class="small muted">Ikris adds the stored credential on the server and returns <span class="mono">{ status, ms, body }</span>. Limit: 60 requests per minute per key. WhatsApp sends return <span class="mono">{ ok, status, wa_message_id }</span> (max 300 per hour per key); delivery updates arrive at your callback URL as <span class="mono">message.status</span> events.</p>
                 </details>
               </section>
 
@@ -1275,7 +1280,7 @@ Content-Type: application/json
   <script src="chat.js?v=20261104c"></script>
   <script src="contacts.js?v=20261209a"></script>
   <script src="campaigns.js?v=20261209c"></script>
-  <script src="integrations.js?v=20261104c"></script>
+  <script src="integrations.js?v=20261224a"></script>
   <script src="hr.js?v=20261201a"></script>
   <script src="kb.js?v=20261201a"></script>
   <script src="app.js?v=20261209h"></script>

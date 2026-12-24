@@ -101,6 +101,7 @@ window.IkrisIntegrations = (function () {
     return `<span class="integ-status integ-status--${tone}"><i aria-hidden="true"></i>${esc(label)}</span>`;
   }
   function managedBadge(i) {
+    if (i.config && i.config.key_usable === true) return '<span class="integ-tag" title="Project keys can send only the approved templates allowed here. The WhatsApp token stays in n8n.">Usable by project keys · token in n8n</span>';
     if (i.managed_by === 'n8n') return '<span class="integ-tag" title="The credential is stored in an n8n credential, not in this center">Key stored in n8n</span>';
     if (i.managed_by === 'external') return '<span class="integ-tag">Managed by Google</span>';
     return '<span class="integ-tag integ-tag--vault" title="Encrypted at rest in Supabase Vault">Encrypted in Vault</span>';
@@ -193,7 +194,7 @@ window.IkrisIntegrations = (function () {
 
   /* project keys */
   function renderKeys() {
-    const center = S.integrations.filter((i) => i.managed_by === 'center');
+    const center = S.integrations.filter((i) => i.enabled && (i.managed_by === 'center' || (i.config && i.config.key_usable === true)));
     $('#key-allowed').innerHTML = center.length
       ? center.map((i) => `<label class="integ-check"><input type="checkbox" value="${esc(i.slug)}"> ${esc(i.name)} <span class="mono muted small">${esc(i.slug)}</span></label>`).join('')
       : '<p class="muted small">Add an integration first - keys can only use integrations configured in this center.</p>';
